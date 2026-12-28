@@ -1,0 +1,7 @@
+{
+  "hurdle_rate_anual": 0.12,
+  "min_meses_rampup": 6,
+  "margem_minima_aceitavel": 0.05,
+  "fator_venda_vs_fechamento": 6.0,
+  "valor_minimo_venda": 50000.0
+}

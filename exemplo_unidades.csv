@@ -1,0 +1,12 @@
+id,nome,tipo,meses_ativos,receita_mensal,lucro_liquido_mensal,valor_ativos,custo_fixo_mensal,fornece_interno,dependentes_ativos,tendencia_lucro_3m
+U001,Loja Centro,loja,24,180000,28000,1200000,45000,false,0,subindo
+U002,Loja Shopping Sul,loja,3,65000,-12000,900000,32000,false,0,subindo
+U003,Fábrica Motores Alpha,fabrica,36,420000,-18000,3500000,110000,true,U001;U005,caindo
+U004,Fazenda Trigo Verde,fazenda,18,95000,-9500,800000,28000,true,2,estavel
+U005,Loja Avenida Norte,loja,30,150000,4500,950000,40000,false,0,estavel
+U006,Loja Bairro Velho,loja,40,42000,-15000,180000,35000,false,0,caindo
+U007,Mina Carvão Leste,mina,28,110000,-22000,1600000,55000,false,0,caindo
+U008,Centro P&D Eletrônicos,pd,15,0,-30000,2000000,30000,true,3,estavel
+U009,Sede Corporativa SP,sede,48,0,-25000,4000000,25000,true,5,estavel
+U010,Fábrica Embalagens Beta,fabrica,20,210000,32000,1800000,52000,false,0,estavel
+U011,Loja Terminal Oeste,loja,14,75000,-8000,600000,26000,false,0,estavel

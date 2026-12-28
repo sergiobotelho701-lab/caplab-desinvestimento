@@ -1,0 +1,12 @@
+id,nome,tipo,meses_ativos,receita_mensal,lucro_liquido_mensal,lucro_anualizado,valor_ativos,custo_fixo_mensal,fornece_interno,dependentes_ativos,tendencia_lucro_3m,roa_anualizado,spread_capital,indice_dreno_caixa,margem_liquida,impacto_financeiro_recuperavel,veredito,justificativa
+U007,Mina Carvão Leste,mina,28,110000.00,-22000.00,-264000.00,1600000.00,55000.00,False,0,caindo,-0.165000,-0.285000,0.4000,-0.200000,1864000.00,VENDER,"Prejuízo crescente; ativos recuperam $1,600,000"
+U005,Loja Avenida Norte,loja,30,150000.00,4500.00,54000.00,950000.00,40000.00,False,0,estavel,0.056842,-0.063158,0.0000,0.030000,950000.00,VENDER (Custo de Oportunidade),ROA 5.7% < hurdle 12.0%
+U008,Centro P&D Eletrônicos,pd,15,0.00,-30000.00,-360000.00,2000000.00,30000.00,True,3,estavel,-0.180000,-0.300000,1.0000,0.000000,360000.00,REESTRUTURAR (Protegida por Cadeia Vertical),Protegida: 3 dep. ativos; dreno 1.00x custo fixo
+U009,Sede Corporativa SP,sede,48,0.00,-25000.00,-300000.00,4000000.00,25000.00,True,5,estavel,-0.075000,-0.195000,1.0000,0.000000,300000.00,REESTRUTURAR (Protegida por Cadeia Vertical),Protegida: 5 dep. ativos; dreno 1.00x custo fixo
+U003,Fábrica Motores Alpha,fabrica,36,420000.00,-18000.00,-216000.00,3500000.00,110000.00,True,2,caindo,-0.061714,-0.181714,0.1636,-0.042857,216000.00,REESTRUTURAR (Protegida por Cadeia Vertical),Protegida: 2 dep. ativos; dreno 0.16x custo fixo
+U006,Loja Bairro Velho,loja,40,42000.00,-15000.00,-180000.00,180000.00,35000.00,False,0,caindo,-1.000000,-1.120000,0.4286,-0.357143,180000.00,FECHAR,Prejuízo crescente; dreno 0.43x e baixo valor residual
+U004,Fazenda Trigo Verde,fazenda,18,95000.00,-9500.00,-114000.00,800000.00,28000.00,True,2,estavel,-0.142500,-0.262500,0.3393,-0.100000,114000.00,REESTRUTURAR (Protegida por Cadeia Vertical),Protegida: 2 dep. ativos; dreno 0.34x custo fixo
+U011,Loja Terminal Oeste,loja,14,75000.00,-8000.00,-96000.00,600000.00,26000.00,False,0,estavel,-0.160000,-0.280000,0.3077,-0.106667,96000.00,REESTRUTURAR,Prejuízo estavel; dreno 0.31x
+U002,Loja Shopping Sul,loja,3,65000.00,-12000.00,-144000.00,900000.00,32000.00,False,0,subindo,-0.160000,-0.280000,0.3750,-0.184615,0.00,MANTER (Ramp-up),Carência (3/6 meses)
+U001,Loja Centro,loja,24,180000.00,28000.00,336000.00,1200000.00,45000.00,False,0,subindo,0.280000,0.160000,0.0000,0.155556,0.00,MANTER,ROA 28.0% acima do hurdle (12.0%)
+U010,Fábrica Embalagens Beta,fabrica,20,210000.00,32000.00,384000.00,1800000.00,52000.00,False,0,estavel,0.213333,0.093333,0.0000,0.152381,0.00,MANTER,ROA 21.3% acima do hurdle (12.0%)
