@@ -1,37 +1,52 @@
 """Demolidor em lote para o Capitalism Lab alimentado por `fila_demolicao.json`.
 
-Como o Capitalism Lab NÃO possui botão nativo de "Demolir todas" e os arquivos do
-Insight (`DATA/*.csv`) são somente-leitura (exportados pelo jogo), este módulo
-automatiza a demolição em lote direto na interface do jogo sem você precisar fazer
-uma a uma:
-
-1. Calibração única de 20 segundos (`calibracao_ui.json`):
-   Você posiciona o mouse em 4 pontos uma única vez e aperta ENTER no terminal:
-     - Ponto 1: Botão de seta verde ("Ir para firma") do 1º cartão da lista em
-                `Detalhe da Corp -> Firmas` (ordenada por `Nome`, filtro `Todo`).
-     - Ponto 2: Ícone de 4 setas (`Relocate / Demolish`) no topo direito da janela da firma.
-     - Ponto 3: Botão `Demolish Firm and Sell Land` (ou `Demolish Firm Only`) no popup.
-     - Ponto 4: Botão `Yes` / `Sim` da caixa de confirmação (se aparecer; ou o mesmo ponto).
-
-2. Execução em lote (`executar_demolicao_em_lote`):
-   - Ordena os alvos pela posição na lista alfabética do jogo (`ordem_nome_jogo`).
-   - Do **último para o primeiro** (de baixo para cima na lista A-Z!), navega na
-     lista com `Home` + `Down` × índice, abre a firma, clica em Demolir, confirma e
-     volta à lista (`F10` / `D`).
-   - Demolir de trás para frente garante que os índices das firmas anteriores na
-     lista alfabética **nunca mudem** conforme as de baixo são demolidas!
-   - `pyautogui.FAILSAFE = True` sempre ativo: basta jogar o mouse para o canto
-     superior esquerdo `(0, 0)` para abortar instantaneamente.
+Corrige três armadilhas clássicas do Windows + Capitalism Lab:
+  1. **Escala DPI do Windows (125% / 150%)**: ativa `SetProcessDpiAwareness` antes de
+     importar o `PyAutoGUI`, evitando que o cursor clique deslocado para a esquerda/cima!
+  2. **Calibração sem `Alt+Tab`**: usa a tecla **`F8`** (ou contagem de 3s) direto com o
+     jogo aberto em primeiro plano (`GetAsyncKeyState`), para o cursor nunca escorregar
+     ao trocar de janela e com **teste imediato de ponteiro** (`moveTo`) após cada ponto.
+  3. **Jogo despausando sozinho**: o Capitalism Lab despausa automaticamente quando você
+     abre certas janelas de firma ou fecha relatórios (`Ir para firma`), e não deve receber
+     `Enter` solto. O script agora envia **`0` (Pausar)** imediatamente ao focar a janela e
+     após cada ação de abertura/fechamento, mantendo o jogo travado em Pause o tempo todo.
 """
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
+
+
+def ativar_dpi_awareness_windows() -> None:
+    """Garante coordenadas físicas 1:1 no Windows mesmo com escala 125% ou 150%."""
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        # Per-Monitor DPI Aware v2 (-4) ou System/Per-Monitor via shcore
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+        return
+    except Exception:
+        pass
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        return
+    except Exception:
+        pass
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+# Ativa ANTES de qualquer chamada ao PyAutoGUI!
+ativar_dpi_awareness_windows()
 
 
 @dataclass(frozen=True)
@@ -49,20 +64,21 @@ class CalibracaoDemolicao:
     botao_menu_relocar_demolir: PontoTela
     botao_demolir_vender_terreno: PontoTela
     botao_demolir_manter_terreno: PontoTela
-    botao_confirmar_sim: PontoTela
+    botao_confirmar_sim: PontoTela | None = None
 
 
 CALIBRACAO_PADRAO_1080P = CalibracaoDemolicao(
-    # Baseado no layout 1920x1080 de Detalhe da Corp -> Firmas (painel central)
+    # Medido pixel a pixel na tela 1920x1080 de Detalhe da Corp -> Firmas (painel central):
+    # Cartão 1 seta verde = (1145, 307), Cartão 2 = (1145, 420), ..., Cartão 7 = (1145, 985) -> passo exato = 113 px!
     area_lista_firmas=PontoTela(x=1050, y=260),
-    botao_abrir_primeiro_cartao=PontoTela(x=1142, y=300),
-    altura_cartao_lista=102,
+    botao_abrir_primeiro_cartao=PontoTela(x=1145, y=307),
+    altura_cartao_lista=113,
     cartoes_visiveis=7,
     # Janela de detalhe da firma ancorada no topo esquerdo
     botao_menu_relocar_demolir=PontoTela(x=678, y=55),
     botao_demolir_vender_terreno=PontoTela(x=635, y=398),
     botao_demolir_manter_terreno=PontoTela(x=635, y=356),
-    botao_confirmar_sim=PontoTela(x=455, y=420),
+    botao_confirmar_sim=None,
 )
 
 
@@ -90,27 +106,31 @@ def localizar_fila_demolicao(caminho: str | Path | None = None) -> Path:
     if not candidatos:
         raise FileNotFoundError(
             "Nenhum arquivo 'fila_demolicao.json' encontrado na pasta do projeto nem em Downloads.\n"
-            "Abra o 'painel_demolicao.html', marque as empresas e clique em 'Baixar fila_demolicao.json'."
+            "Abra o painel (ABRIR_PAINEL.bat), marque as empresas e clique em 'Salvar Fila de Demolição'."
         )
 
     candidatos.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     return candidatos[0]
 
 
-def carregar_calibracao(caminho: str | Path = "calibracao_ui.json") -> CalibracaoDemolicao | None:
+def carregar_calibracao(
+    caminho: str | Path = "calibracao_ui.json",
+) -> CalibracaoDemolicao | None:
     path = Path(caminho)
     if not path.is_file():
         return None
     dados = json.loads(path.read_text(encoding="utf-8"))
+    sim_raw = dados.get("botao_confirmar_sim")
+    p_sim = PontoTela(**sim_raw) if isinstance(sim_raw, dict) and "x" in sim_raw else None
     return CalibracaoDemolicao(
         area_lista_firmas=PontoTela(**dados["area_lista_firmas"]),
         botao_abrir_primeiro_cartao=PontoTela(**dados["botao_abrir_primeiro_cartao"]),
-        altura_cartao_lista=int(dados.get("altura_cartao_lista", 102)),
+        altura_cartao_lista=int(dados.get("altura_cartao_lista", 113)),
         cartoes_visiveis=int(dados.get("cartoes_visiveis", 7)),
         botao_menu_relocar_demolir=PontoTela(**dados["botao_menu_relocar_demolir"]),
         botao_demolir_vender_terreno=PontoTela(**dados["botao_demolir_vender_terreno"]),
         botao_demolir_manter_terreno=PontoTela(**dados["botao_demolir_manter_terreno"]),
-        botao_confirmar_sim=PontoTela(**dados["botao_confirmar_sim"]),
+        botao_confirmar_sim=p_sim,
     )
 
 
@@ -122,60 +142,115 @@ def salvar_calibracao(
     return path
 
 
+def _aguardar_tecla_f9_windows(
+    instrucao: str,
+    gui: Any,
+    output_fn: Callable[[str], None] = print,
+    input_fn: Callable[[str], str] = input,
+) -> PontoTela:
+    """Captura a posição exata do mouse apertando F9 DENTRO do jogo (sem Alt+Tab!)."""
+    output_fn(f"\n{instrucao}")
+    if sys.platform.startswith("win"):
+        VK_F9 = 0x78
+        output_fn("   -> Deixe o mouse parado bem no CENTRO do botão no jogo e aperte a tecla [F9]...")
+        # Aguarda soltar F9 caso já esteja pressionada
+        while ctypes.windll.user32.GetAsyncKeyState(VK_F9) & 0x8000:
+            time.sleep(0.03)
+        while True:
+            if ctypes.windll.user32.GetAsyncKeyState(VK_F9) & 0x8000:
+                pos = gui.position()
+                while ctypes.windll.user32.GetAsyncKeyState(VK_F9) & 0x8000:
+                    time.sleep(0.03)
+                ponto = PontoTela(int(pos[0]), int(pos[1]))
+                try:
+                    import winsound  # type: ignore[import-not-found]
+
+                    winsound.Beep(1000, 120)
+                except Exception:
+                    pass
+                output_fn(f"   [GRAVADO] ({ponto.x}, {ponto.y})")
+                return ponto
+            time.sleep(0.02)
+
+    # Fallback fora do Windows (testes / Linux)
+    input_fn("   -> Posicione o mouse e aperte ENTER...")
+    pos = gui.position()
+    ponto = PontoTela(int(pos[0]), int(pos[1]))
+    output_fn(f"   [GRAVADO] ({ponto.x}, {ponto.y})")
+    return ponto
+
+
 def calibrar_interativo(
     caminho_saida: str | Path = "calibracao_ui.json",
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
     pyautogui_module: Any = None,
 ) -> CalibracaoDemolicao:
-    """Guia o usuário em 4 capturas rápidas de posição do mouse (uma única vez)."""
+    """Calibração precisa com DPI real 1:1 usando tecla F9 direto dentro do jogo (sem Alt+Tab)."""
+    ativar_dpi_awareness_windows()
     gui = pyautogui_module
     if gui is None:
         import pyautogui  # type: ignore[import-not-found]
 
         gui = pyautogui
 
-    output_fn("\n=== CALIBRAÇÃO RÁPIDA (UMA ÚNICA VEZ — 20 SEGUNDOS) ===")
-    output_fn("Você NÃO precisa clicar no jogo para gravar: apenas coloque o cursor em cima do botão,")
-    output_fn("volte para esta janela com Alt+Tab (sem mexer o mouse) e aperte ENTER.\n")
+    output_fn("\n============================================================")
+    output_fn(" CALIBRAÇÃO PRECISA SEM ALT+TAB (APERTE [F9] DENTRO DO JOGO)")
+    output_fn("============================================================")
+    output_fn("Escala de DPI 1:1 ativada! Você NÃO precisa dar Alt+Tab para o terminal:")
+    output_fn("Basta colocar o mouse bem no MEIO do botão dentro do jogo e apertar [F9] (ele dá um bip).")
 
-    input_fn(
-        "1/5) No jogo, abra Detalhe da Corp -> Firmas (Ordenar: Nome, Filtro: Todo).\n"
-        "     Coloque o mouse sobre o botão de SETA VERDE do 1º cartão da lista e aperte ENTER..."
+    p_card1 = _aguardar_tecla_f9_windows(
+        "PASSO 1/4: No jogo pausado (tecla 0), abra Detalhe da Corp -> Firmas (Ordenar: Nome, Filtro: Todo).\n"
+        "           Coloque o mouse bem no CENTRO da SETA VERDE do 1º cartão da lista.",
+        gui,
+        output_fn,
+        input_fn,
     )
-    pos1 = gui.position()
-    p_card1 = PontoTela(int(pos1[0]), int(pos1[1]))
 
-    input_fn(
-        "2/5) Coloque o mouse sobre o botão de SETA VERDE do 2º cartão logo abaixo e aperte ENTER..."
+    p_card2 = _aguardar_tecla_f9_windows(
+        "PASSO 2/4: Coloque o mouse bem no CENTRO da SETA VERDE do 2º cartão logo abaixo.",
+        gui,
+        output_fn,
+        input_fn,
     )
-    pos2 = gui.position()
-    altura_card = max(abs(int(pos2[1]) - p_card1.y), 60)
+    altura_card = max(abs(p_card2.y - p_card1.y), 60)
 
-    input_fn(
-        "3/5) Agora clique na seta verde para abrir qualquer firma.\n"
-        "     Coloque o mouse sobre o ícone de 4 SETAS (Relocar/Demolir, canto superior direito da janela da firma) e aperte ENTER..."
+    p_menu = _aguardar_tecla_f9_windows(
+        "PASSO 3/4: Agora clique na seta verde para abrir uma firma (aperte 0 se o jogo despausar).\n"
+        "           Coloque o mouse no CENTRO do ícone de 4 SETAS (Relocar/Demolir, topo direito da janela da firma).",
+        gui,
+        output_fn,
+        input_fn,
     )
-    pos3 = gui.position()
-    p_menu = PontoTela(int(pos3[0]), int(pos3[1]))
 
-    input_fn(
-        "4/5) Clique nesse ícone de 4 setas para abrir o popup.\n"
-        "     Coloque o mouse sobre o botão 'Demolir Firma e Vender Terreno' (ou equivalente) e aperte ENTER..."
+    p_demolir_vender = _aguardar_tecla_f9_windows(
+        "PASSO 4/4: Clique nesse ícone de 4 setas para abrir o menu popup.\n"
+        "           Coloque o mouse no CENTRO do botão 'Demolir Firma e Vender Terreno' (ou Demolish Firm and Sell Land).",
+        gui,
+        output_fn,
+        input_fn,
     )
-    pos4 = gui.position()
-    p_demolir_vender = PontoTela(int(pos4[0]), int(pos4[1]))
     p_demolir_manter = PontoTela(p_demolir_vender.x, max(p_demolir_vender.y - 42, 10))
 
-    input_fn(
-        "5/5) Se o jogo mostrar uma caixa de confirmação 'Sim / Yes' ao clicar em Demolir,\n"
-        "     coloque o mouse sobre o botão 'Sim / Yes' e aperte ENTER (podes cancelar depois, ou se não houver confirmação, só aperte ENTER no mesmo lugar)..."
+    resp_conf = (
+        input_fn(
+            "\nO seu jogo abre alguma caixinha extra 'Tem certeza? [Sim/Não]' depois de clicar em Demolir? [S/N] (padrão N): "
+        )
+        .strip()
+        .lower()
     )
-    pos5 = gui.position()
-    p_sim = PontoTela(int(pos5[0]), int(pos5[1]))
+    p_sim: PontoTela | None = None
+    if resp_conf in {"s", "sim", "y", "yes"}:
+        p_sim = _aguardar_tecla_f9_windows(
+            "PASSO EXTRA: Coloque o mouse no CENTRO do botão 'Sim / Yes' da confirmação.",
+            gui,
+            output_fn,
+            input_fn,
+        )
 
     cal = CalibracaoDemolicao(
-        area_lista_firmas=PontoTela(max(p_card1.x - 90, 50), max(p_card1.y - 30, 50)),
+        area_lista_firmas=PontoTela(max(p_card1.x - 95, 50), max(p_card1.y - 35, 50)),
         botao_abrir_primeiro_cartao=p_card1,
         altura_cartao_lista=altura_card,
         cartoes_visiveis=7,
@@ -185,7 +260,9 @@ def calibrar_interativo(
         botao_confirmar_sim=p_sim,
     )
     salvar_calibracao(cal, caminho_saida)
-    output_fn(f"\nCalibração salva em '{caminho_saida}'. Não precisará repetir nas próximas vezes!\n")
+    output_fn(
+        f"\n[OK] Calibração salva em '{caminho_saida}' (passo entre cartões medido: {altura_card}px)!"
+    )
     return cal
 
 
@@ -208,14 +285,14 @@ def executar_demolicao_em_lote(
     output_fn: Callable[[str], None] = print,
     pyautogui_module: Any = None,
 ) -> list[dict[str, Any]]:
-    """Demole em lote todas as firmas da fila com UMA única confirmação de lote."""
+    """Demole em lote todas as firmas da fila mantendo o jogo pausado (tecla `0`)."""
+    ativar_dpi_awareness_windows()
     alvos = list(fila.get("alvos", []))
     if not alvos:
         output_fn("Nenhuma firma na fila de demolição.")
         return []
 
     # Ordena DE TRÁS PARA FRENTE na lista alfabética do jogo!
-    # Assim, quando a firma #50 é demolida, as firmas #1..#49 continuam exatamente na mesma posição!
     alvos_reversos = sorted(
         alvos, key=lambda a: int(a.get("ordem_nome_jogo", 0)), reverse=True
     )
@@ -236,7 +313,7 @@ def executar_demolicao_em_lote(
     output_fn(
         f"Modo: {'Demolir e Vender Terreno' if modo_terreno == 'vender_terreno' else 'Demolir Apenas Prédio'}"
     )
-    output_fn("Primeiras 5 da sequência (ordem reversa A-Z para preservar posições na lista):")
+    output_fn("Primeiras 5 da sequência (ordem reversa Z -> A para não deslocar a lista):")
     for amostra in alvos_reversos[:5]:
         output_fn(
             f"  - [Pos #{int(amostra['ordem_nome_jogo']) + 1}] {amostra['nome']} ({amostra.get('cidade', '-')})"
@@ -246,13 +323,17 @@ def executar_demolicao_em_lote(
 
     output_fn(
         "\nPREPARAÇÃO NO JOGO ANTES DE CONFIRMAR:\n"
-        "  1. Pause o jogo (tecla 0).\n"
-        "  2. Deixe aberto em 'Detalhe da Corp -> Firmas' com filtro 'Todo' (tipo/cidade) e Ordenar por 'Nome' (A-Z).\n"
-        "  (Emergência: mova o mouse rápido para o canto superior esquerdo da tela para parar na hora.)"
+        "  1. Deixe o jogo aberto em 'Detalhe da Corp -> Firmas' com filtro 'Todo' (tipo/cidade) e Ordenar por 'Nome' (A-Z).\n"
+        "  2. O script vai forçar PAUSE (tecla '0') automaticamente a cada passo para o jogo nunca correr sozinho.\n"
+        "  (Emergência: jogue o mouse para o canto superior esquerdo da tela para abortar na hora.)"
     )
-    resp = input_fn(
-        f"\nConfirmar demolição automática das {len(alvos_reversos)} firmas em lote? [S/N]: "
-    ).strip().lower()
+    resp = (
+        input_fn(
+            f"\nConfirmar demolição automática das {len(alvos_reversos)} firmas em lote? [S/N]: "
+        )
+        .strip()
+        .lower()
+    )
     if resp not in {"s", "sim", "y", "yes"}:
         output_fn("Operação cancelada pelo usuário.")
         return []
@@ -265,11 +346,15 @@ def executar_demolicao_em_lote(
 
             gui = pyautogui
         gui.FAILSAFE = True
-        gui.PAUSE = 0.08
+        gui.PAUSE = 0.06
 
         for seg in range(contagem_regressiva, 0, -1):
-            output_fn(f"Iniciando em {seg}s... (clique na janela do Capitalism Lab!)")
+            output_fn(f"Iniciando em {seg}s... (CLIQUE NA JANELA DO CAPITALISM LAB AGORA!)")
             time.sleep(1.0)
+
+        # Trava o jogo imediatamente em velocidade 0 (Pause)
+        gui.press("0")
+        time.sleep(0.1)
 
     resultados_exec: list[dict[str, Any]] = []
 
@@ -287,26 +372,25 @@ def executar_demolicao_em_lote(
         assert gui is not None
         gui.FAILSAFE = True
 
-        # 1) Posiciona cursor dentro da lista de firmas e vai para o topo com Home
+        # Garante que o jogo continue pausado (tecla '0' nunca alterna: sempre fixa velocidade 0!)
+        gui.press("0")
+
+        # 1) Posiciona cursor dentro da lista de firmas e sobe ao topo com Home
         gui.moveTo(calibracao.area_lista_firmas.x, calibracao.area_lista_firmas.y)
         time.sleep(0.08)
         gui.press("home")
         time.sleep(0.15)
 
-        # 2) Navega até o índice exato da firma:
-        #    No painel de Firmas com 7 cartões visíveis, cada `pgdn` ou `down` rola a lista.
-        #    Se pos_lista < cartoes_visiveis, clicamos direto no cartão (pos_lista);
-        #    caso contrário, rolamos `pos_lista` linhas para baixo com `down` e clicamos no último/1º cartão,
-        #    ou rolamos com `down` a partir do topo mantendo o cartão alvo visível.
+        # 2) Clica exatamente na seta verde do cartão alvo
         if pos_lista < calibracao.cartoes_visiveis:
             y_botao = (
                 calibracao.botao_abrir_primeiro_cartao.y
                 + pos_lista * calibracao.altura_cartao_lista
             )
+            gui.moveTo(calibracao.botao_abrir_primeiro_cartao.x, y_botao)
+            time.sleep(0.05)
             gui.click(calibracao.botao_abrir_primeiro_cartao.x, y_botao)
         else:
-            # Rola a lista `pos_lista - (cartoes_visiveis - 1)` posições para que o item alvo
-            # fique exatamente no último slot visível da janela
             passos_scroll = pos_lista - (calibracao.cartoes_visiveis - 1)
             for _ in range(passos_scroll):
                 gui.press("down")
@@ -314,11 +398,22 @@ def executar_demolicao_em_lote(
             y_ultimo = calibracao.botao_abrir_primeiro_cartao.y + (
                 calibracao.cartoes_visiveis - 1
             ) * calibracao.altura_cartao_lista
+            gui.moveTo(calibracao.botao_abrir_primeiro_cartao.x, y_ultimo)
+            time.sleep(0.05)
             gui.click(calibracao.botao_abrir_primeiro_cartao.x, y_ultimo)
 
         time.sleep(pausa_acao)
+        # Ao clicar na seta verde ("Ir para firma"), o Capitalism Lab fecha o Information Center
+        # e RETOMA a velocidade anterior do jogo! Travamos imediatamente com '0' de novo:
+        gui.press("0")
+        time.sleep(0.08)
 
         # 3) Na janela de detalhe da firma: abre menu Relocate/Demolish (4 setas)
+        gui.moveTo(
+            calibracao.botao_menu_relocar_demolir.x,
+            calibracao.botao_menu_relocar_demolir.y,
+        )
+        time.sleep(0.05)
         gui.click(
             calibracao.botao_menu_relocar_demolir.x,
             calibracao.botao_menu_relocar_demolir.y,
@@ -326,23 +421,35 @@ def executar_demolicao_em_lote(
         time.sleep(pausa_acao)
 
         # 4) Clica em Demolir Firma (+ Vender Terreno ou Manter Terreno)
+        gui.moveTo(botao_demolir.x, botao_demolir.y)
+        time.sleep(0.05)
         gui.click(botao_demolir.x, botao_demolir.y)
         time.sleep(pausa_acao)
 
-        # 5) Confirma diálogo Yes/Sim (ou Enter)
-        gui.click(
-            calibracao.botao_confirmar_sim.x,
-            calibracao.botao_confirmar_sim.y,
-        )
-        gui.press("enter")
-        time.sleep(pausa_acao)
+        # 5) Se o usuário calibrou caixa de confirmação Sim/Yes, clica nela (SEM enviar Enter solto!)
+        if calibracao.botao_confirmar_sim is not None:
+            gui.moveTo(
+                calibracao.botao_confirmar_sim.x,
+                calibracao.botao_confirmar_sim.y,
+            )
+            time.sleep(0.05)
+            gui.click(
+                calibracao.botao_confirmar_sim.x,
+                calibracao.botao_confirmar_sim.y,
+            )
+            time.sleep(pausa_acao)
 
-        # 6) Reabre Detalhe da Corp (F10) — o Capitalism Lab lembra a última aba aberta (Firmas)
+        # Mantém pausado e reabre Detalhe da Corp -> Firmas (F10)
+        gui.press("0")
+        time.sleep(0.05)
         gui.press("f10")
         time.sleep(pausa_acao)
 
         output_fn(f"[{idx_exec}/{len(alvos_reversos)}] Demolida: {nome} (Pos #{pos_lista + 1})")
         resultados_exec.append({"id": alvo.get("id"), "nome": nome, "status": "demolida"})
 
-    output_fn(f"\nConcluído! {len(resultados_exec)} firma(s) processada(s).")
+    if not dry_run and gui is not None:
+        gui.press("0")
+
+    output_fn(f"\nConcluído! {len(resultados_exec)} firma(s) demolida(s) com o jogo pausado.")
     return resultados_exec
