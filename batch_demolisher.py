@@ -168,43 +168,43 @@ def _aguardar_popup_demolicao(timeout: float = 3.0) -> dict[str, AlvoTela] | Non
 
 
 def reabrir_lista_firmas(output_fn: Callable[[str], None] = print) -> list[AlvoTela]:
-    """Reabre Central de Informações -> Detalhe da Corp -> firmas (o jogo volta ao mapa após demolir)."""
+    """Reabre Central de Informações -> menu lateral 'Empresas' (lista de cartões com seta verde)."""
     from game_vision import localizar_todos_templates
 
-    for tentativa in range(4):
+    def _achar(nome: str, fx: int, fy: int) -> tuple[int, int]:
+        tela, ox, oy = capturar_tela_bgr()
+        esc = tela.shape[1] / 1920.0
+        r = localizar_todos_templates(tela, nome, limiar=0.7, offset_x=ox, offset_y=oy)
+        if r:
+            return r[0].x, r[0].y
+        return ox + int(fx * esc), oy + int(fy * esc)
+
+    def _painel_aberto() -> bool:
+        tela, ox, oy = capturar_tela_bgr()
+        return bool(localizar_todos_templates(tela, "menu_detalhe_corp.png", limiar=0.7))
+
+    for tentativa in range(5):
         setas = _aguardar_setas_verdes(timeout=0.8)
         if setas:
             return setas
-        if tentativa > 0:
+        # fecha popups/dropdowns perdidos e janelas de firma
+        enviar_tecla("esc", pausa_pos=0.25)
+        if tentativa >= 2:
             enviar_tecla("esc", pausa_pos=0.25)
-        tela, ox, oy = capturar_tela_bgr()
-        altura, largura = tela.shape[:2]
-        esc = largura / 1920.0
-        aberta = bool(localizar_todos_templates(tela, "menu_detalhe_corp.png", limiar=0.7, offset_x=ox, offset_y=oy))
-        if not aberta:
-            enviar_tecla("i", pausa_pos=0.6)
+        if not _painel_aberto():
+            enviar_tecla("i", pausa_pos=0.7)
+        if not _painel_aberto():
             tela, ox, oy = capturar_tela_bgr()
-            aberta = bool(localizar_todos_templates(tela, "menu_detalhe_corp.png", limiar=0.7, offset_x=ox, offset_y=oy))
-        if not aberta:
             for icone in ("btn_icone_info.png", "btn_minimap_info.png"):
                 achados = localizar_todos_templates(tela, icone, limiar=0.7, offset_x=ox, offset_y=oy)
                 if achados:
-                    clicar_fisico(achados[0].x, achados[0].y, pausa_pos=0.6)
+                    clicar_fisico(achados[0].x, achados[0].y, pausa_pos=0.7)
                     break
-            tela, ox, oy = capturar_tela_bgr()
-        achado = localizar_todos_templates(tela, "menu_detalhe_corp.png", limiar=0.7, offset_x=ox, offset_y=oy)
-        if achado:
-            cx, cy = achado[0].x, achado[0].y
-        else:
-            cx, cy = ox + int(95 * esc), oy + int(76 * esc)
-        clicar_fisico(cx, cy, pausa_pos=0.5)
-        tela, ox, oy = capturar_tela_bgr()
-        aba = localizar_todos_templates(tela, "aba_firmas_pt.png", limiar=0.7, offset_x=ox, offset_y=oy)
-        if aba:
-            fx, fy = aba[0].x, aba[0].y
-        else:
-            fx, fy = ox + int(486 * esc), oy + int(55 * esc)
-        clicar_fisico(fx, fy, pausa_pos=0.5)
+        if not _painel_aberto():
+            continue
+        # A lista com setas verdes fica no item 'Empresas' do menu lateral
+        x, y = _achar("menu_empresas.png", 75, 159)
+        clicar_fisico(x, y, pausa_pos=0.6)
         enviar_tecla("0", pausa_pos=0.05)
         setas = _aguardar_setas_verdes(timeout=2.0)
         if setas:
@@ -238,7 +238,7 @@ def executar_demolicao_visual(
     )
     output_fn(
         "\nÚNICA COISA QUE VOCÊ PRECISA DEIXAR ABERTA NO JOGO:\n"
-        "  -> Abra 'Detalhe da Corp -> Firmas', com filtro 'Todo' (tipo e cidade) e Ordenar por 'Nome'.\n"
+        "  -> Abra a Central de Informações no item 'Empresas' (menu lateral), Ordenar por 'Nome'. Pode estar em qualquer monitor.\n"
         "  -> O próprio programa vai trazer a janela do Capitalism Lab para frente, travar no PAUSE e achar os botões no olho!"
     )
 

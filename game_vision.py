@@ -166,6 +166,31 @@ def enviar_tecla(tecla: str, pausa_pos: float = 0.06) -> None:
     time.sleep(pausa_pos)
 
 
+def _escolher_monitor(monitores: list[dict[str, int]]) -> dict[str, int]:
+    """Escolhe o monitor do jogo: CAPLAB_MONITOR=n força; senão o da janela em foco (suporta segunda tela)."""
+    import os
+
+    if len(monitores) <= 2:
+        return monitores[1] if len(monitores) > 1 else monitores[0]
+    forcado = os.environ.get("CAPLAB_MONITOR", "").strip()
+    if forcado.isdigit() and 1 <= int(forcado) < len(monitores):
+        return monitores[int(forcado)]
+    try:
+        class _R(ctypes.Structure):
+            _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        rc = _R()
+        user32.GetWindowRect(user32.GetForegroundWindow(), ctypes.byref(rc))
+        cx, cy = (rc.l + rc.r) // 2, (rc.t + rc.b) // 2
+        for m in monitores[1:]:
+            if m["left"] <= cx < m["left"] + m["width"] and m["top"] <= cy < m["top"] + m["height"]:
+                return m
+    except Exception:
+        pass
+    return monitores[1]
+
+
 def capturar_tela_bgr() -> tuple[Any, int, int]:
     """Captura o monitor principal (ou tela virtual) em array BGR numpy + offset `(left, top)`."""
     import cv2  # type: ignore[import-not-found]
@@ -173,7 +198,7 @@ def capturar_tela_bgr() -> tuple[Any, int, int]:
     import numpy as np  # type: ignore[import-not-found]
 
     with mss.mss() as sct:
-        mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+        mon = _escolher_monitor(sct.monitors)
         raw = np.array(sct.grab(mon))
         bgr = cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
         return bgr, int(mon["left"]), int(mon["top"])
