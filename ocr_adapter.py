@@ -108,6 +108,24 @@ class TesseractBackend:
                 "pip install mss pillow pytesseract"
             ) from exc
 
+        import os
+        import shutil
+        from pathlib import Path
+
+        if shutil.which("tesseract") is None:
+            candidatos = [
+                Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+                Path(r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"),
+                Path(os.environ.get("LOCALAPPDATA", ""))
+                / "Programs"
+                / "Tesseract-OCR"
+                / "tesseract.exe",
+            ]
+            for caminho in candidatos:
+                if caminho.exists():
+                    pytesseract.pytesseract.tesseract_cmd = str(caminho)
+                    break
+
         monitor = {
             "left": regiao.x,
             "top": regiao.y,
