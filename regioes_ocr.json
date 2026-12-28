@@ -1,0 +1,44 @@
+[
+  {
+    "nome": {"x": 910, "y": 210, "largura": 360, "altura": 20},
+    "meses_ativos": {"x": 1195, "y": 246, "largura": 65, "altura": 16},
+    "receita_mensal": {"x": 1195, "y": 262, "largura": 115, "altura": 16},
+    "lucro_liquido_mensal": {"x": 1195, "y": 278, "largura": 115, "altura": 16}
+  },
+  {
+    "nome": {"x": 910, "y": 312, "largura": 360, "altura": 20},
+    "meses_ativos": {"x": 1195, "y": 348, "largura": 65, "altura": 16},
+    "receita_mensal": {"x": 1195, "y": 364, "largura": 115, "altura": 16},
+    "lucro_liquido_mensal": {"x": 1195, "y": 380, "largura": 115, "altura": 16}
+  },
+  {
+    "nome": {"x": 910, "y": 414, "largura": 360, "altura": 20},
+    "meses_ativos": {"x": 1195, "y": 450, "largura": 65, "altura": 16},
+    "receita_mensal": {"x": 1195, "y": 466, "largura": 115, "altura": 16},
+    "lucro_liquido_mensal": {"x": 1195, "y": 482, "largura": 115, "altura": 16}
+  },
+  {
+    "nome": {"x": 910, "y": 516, "largura": 360, "altura": 20},
+    "meses_ativos": {"x": 1195, "y": 552, "largura": 65, "altura": 16},
+    "receita_mensal": {"x": 1195, "y": 568, "largura": 115, "altura": 16},
+    "lucro_liquido_mensal": {"x": 1195, "y": 584, "largura": 115, "altura": 16}
+  },
+  {
+    "nome": {"x": 910, "y": 618, "largura": 360, "altura": 20},
+    "meses_ativos": {"x": 1195, "y": 654, "largura": 65, "altura": 16},
+    "receita_mensal": {"x": 1195, "y": 670, "largura": 115, "altura": 16},
+    "lucro_liquido_mensal": {"x": 1195, "y": 686, "largura": 115, "altura": 16}
+  },
+  {
+    "nome": {"x": 910, "y": 720, "largura": 360, "altura": 20},
+    "meses_ativos": {"x": 1195, "y": 756, "largura": 65, "altura": 16},
+    "receita_mensal": {"x": 1195, "y": 772, "largura": 115, "altura": 16},
+    "lucro_liquido_mensal": {"x": 1195, "y": 788, "largura": 115, "altura": 16}
+  },
+  {
+    "nome": {"x": 910, "y": 822, "largura": 360, "altura": 20},
+    "meses_ativos": {"x": 1195, "y": 858, "largura": 65, "altura": 16},
+    "receita_mensal": {"x": 1195, "y": 874, "largura": 115, "altura": 16},
+    "lucro_liquido_mensal": {"x": 1195, "y": 890, "largura": 115, "altura": 16}
+  }
+]
