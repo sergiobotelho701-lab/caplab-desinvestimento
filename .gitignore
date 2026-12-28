@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+painel_demolicao.html
+fila_demolicao*.json
+calibracao_ui.json
+captura_ocr.csv
