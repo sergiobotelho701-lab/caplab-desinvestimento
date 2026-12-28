@@ -1,3 +1,7 @@
 pytest>=7.0.0
 # Opcional — necessário apenas para automação de cliques em modo --live:
 # pyautogui>=0.9.54
+# Opcional — necessário apenas para captura automática da tela via --ocr:
+# mss>=9.0.0
+# pillow>=10.0.0
+# pytesseract>=0.3.10
