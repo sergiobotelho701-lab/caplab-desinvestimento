@@ -18,7 +18,7 @@ from data_loader import carregar_unidades
 from executor import ExecutorAssistido
 from insight_loader import carregar_dados_insight
 from ocr_adapter import OCRAdapter, carregar_regioes
-from planner_html import gerar_painel_planejamento_html
+from planner_html import abrir_painel_no_navegador, gerar_painel_planejamento_html
 from reporter import (
     imprimir_tabela_cli,
     salvar_plano_acoes_csv,
@@ -168,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"\nPainel interativo gerado em: {painel.resolve()}")
         if args.abrir_painel:
-            webbrowser.open(painel.resolve().as_uri())
+            abrir_painel_no_navegador(painel)
 
     if args.executar:
         executor = ExecutorAssistido(dry_run=not args.live)

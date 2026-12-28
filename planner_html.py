@@ -1,21 +1,99 @@
-"""Gera página HTML interativa (estilo Insight) para selecionar e demolir firmas em lote.
-
-Abre direto no navegador sem servidor externo (100% offline/local):
-  - Mostra todas as suas firmas reais lidas do save (`Insight.html` / `DATA/`).
-  - Pré-marca automaticamente as recomendadas para `FECHAR` / `VENDER` (ou permite filtrar
-    por tipo, cidade, prejuízo, ROA ou busca por nome para tirar o que saiu do planejamento).
-  - Calcula a **ordem exata na lista de Firmas do jogo** (ordenada por Nome A-Z) e gera o
-    arquivo `fila_demolicao.json` com 1 clique para o demolidor automático executar todas
-    de uma vez no jogo sem confirmar uma a uma.
-"""
+"""Gera página HTML interativa e serve via localhost para abrir sem bloqueio no Edge/Chrome."""
 
 from __future__ import annotations
 
+import http.server
 import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import webbrowser
 from pathlib import Path
 from typing import Any
 
-from analyzer import ConfigAnalise, ResultadoAnalise
+from analyzer import (
+    VEREDITOS_DEMOLICAO,
+    ConfigAnalise,
+    ResultadoAnalise,
+)
+
+
+def abrir_painel_no_navegador(
+    caminho_html: Path,
+    manter_servidor: bool = True,
+) -> None:
+    """Abre o painel via `http://127.0.0.1:<porta>/painel_demolicao.html`.
+
+    Por que localhost em vez de `file:///C:/Users/Sérgio%20Filho/...`?
+    No Windows com pastas que têm espaço e acento (`Sérgio Filho`), o Microsoft Edge
+    quebra o argumento `file://` passado pelo `webbrowser.open` e cai na página inicial
+    do MSN! Servindo em `http://127.0.0.1:<porta>/`, abre 100% das vezes em qualquer
+    navegador (Edge, Chrome, Firefox) e ainda permite salvar `fila_demolicao.json`
+    direto na pasta do projeto com 1 clique (sem precisar procurar em Downloads)!
+    """
+    pasta = caminho_html.resolve().parent
+    nome_arquivo = caminho_html.name
+
+    class PainelHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, directory=str(pasta), **kwargs)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return  # Silencia log poluído no terminal
+
+        def do_POST(self) -> None:
+            if self.path == "/api/salvar_fila":
+                tamanho = int(self.headers.get("Content-Length", "0"))
+                corpo = self.rfile.read(tamanho).decode("utf-8")
+                destino_fila = pasta / "fila_demolicao.json"
+                destino_fila.write_text(corpo, encoding="utf-8")
+                resposta = json.dumps(
+                    {"ok": True, "caminho": str(destino_fila)}, ensure_ascii=False
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(resposta)))
+                self.end_headers()
+                self.wfile.write(resposta)
+                print(
+                    f"\n[OK] Fila salva direto na pasta do projeto: {destino_fila}\n"
+                    "     Agora basta dar dois cliques em DEMOLIR_EM_LOTE.bat!"
+                )
+                return
+            self.send_error(404)
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        porta = s.getsockname()[1]
+
+    servidor = http.server.ThreadingHTTPServer(("127.0.0.1", porta), PainelHandler)
+    url = f"http://127.0.0.1:{porta}/{nome_arquivo}"
+
+    print(f"\nAbrindo painel em: {url}")
+    if sys.platform.startswith("win"):
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+        except OSError:
+            subprocess.Popen(["cmd", "/c", "start", "", url], shell=False)
+    else:
+        webbrowser.open(url)
+
+    if manter_servidor:
+        print(
+            "Servidor local do painel ativo (mantenha esta janela aberta enquanto escolhe as empresas;\n"
+            "aperte Ctrl+C ou feche a janela quando terminar)."
+        )
+        try:
+            servidor.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            servidor.server_close()
+    else:
+        t = threading.Thread(target=servidor.serve_forever, daemon=True)
+        t.start()
 
 
 def gerar_painel_planejamento_html(
@@ -30,21 +108,21 @@ def gerar_painel_planejamento_html(
 
     # No Capitalism Lab, a lista de Firmas (Ordenar: Nome) ordena alfabeticamente pelo nome exibido
     ordenados_por_nome = sorted(
-        resultados, key=lambda r: (r.unidade.nome.casefold(), int(r.unidade.id) if r.unidade.id.isdigit() else 0)
+        resultados,
+        key=lambda r: (
+            r.unidade.nome.casefold(),
+            int(r.unidade.id) if r.unidade.id.isdigit() else 0,
+        ),
     )
-    indice_lista_nome = {
-        r.unidade.id: idx for idx, r in enumerate(ordenados_por_nome)
-    }
+    indice_lista_nome = {r.unidade.id: idx for idx, r in enumerate(ordenados_por_nome)}
 
     registros_js: list[dict[str, Any]] = []
     for r in resultados:
         u = r.unidade
         meta = firmas_meta.get(u.id, {})
-        sugerido_demolir = r.veredito in {
-            "FECHAR",
-            "VENDER",
-            "VENDER (Custo de Oportunidade)",
-        } and not (u.fornece_interno and u.dependentes_ativos > 0)
+        sugerido_demolir = r.veredito in VEREDITOS_DEMOLICAO and not (
+            u.fornece_interno and u.dependentes_ativos > 0
+        )
 
         registros_js.append(
             {
@@ -54,13 +132,20 @@ def gerar_painel_planejamento_html(
                 "tipo_jogo": meta.get("firm_type_label", u.tipo),
                 "tipo_raw": meta.get("firm_type_raw", u.tipo),
                 "cidade": meta.get("city_name", "-"),
-                "empresa": meta.get("company_name", info_save.get("player_company_name", "")),
+                "empresa": meta.get(
+                    "company_name", info_save.get("player_company_name", "")
+                ),
                 "meses_ativos": u.meses_ativos,
                 "receita_mensal": round(u.receita_mensal, 2),
                 "lucro_mensal": round(u.lucro_liquido_mensal, 2),
                 "lucro_12m": round(meta.get("profit_12m", r.lucro_anualizado), 2),
                 "valor_ativos": round(u.valor_ativos, 2),
-                "valor_terreno": round(meta.get("land_value", 0.0), 2),
+                "valor_terreno": round(
+                    u.valor_terreno
+                    if u.valor_terreno > 0
+                    else meta.get("land_value", 0.0),
+                    2,
+                ),
                 "roa": round(r.roa_anualizado, 4),
                 "spread": round(r.spread_capital, 4),
                 "fornece_interno": u.fornece_interno,
@@ -68,6 +153,7 @@ def gerar_painel_planejamento_html(
                 "tendencia": u.tendencia_lucro_3m,
                 "veredito": r.veredito,
                 "justificativa": r.justificativa,
+                "plano_acao": r.plano_acao,
                 "impacto": round(r.impacto_financeiro_recuperavel, 2),
                 "ordem_nome_jogo": indice_lista_nome[u.id],
                 "selecionada": sugerido_demolir,
@@ -93,7 +179,7 @@ def gerar_painel_planejamento_html(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Demolição em Lote — Capitalism Lab ({info_save.get("player_company_name", "Save")})</title>
+<title>Demolição & Reestruturação — Capitalism Lab ({info_save.get("player_company_name", "Save")})</title>
 <style>
   :root {{
     --bg: #0e171d;
@@ -115,17 +201,26 @@ def gerar_painel_planejamento_html(
   header {{
     display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
     gap: 14px; padding: 16px 20px; background: var(--panel);
-    border: 1px solid var(--border); border-radius: 8px; margin-bottom: 16px;
+    border: 1px solid var(--border); border-radius: 8px; margin-bottom: 14px;
   }}
   h1 {{ margin: 0; font-size: 1.25rem; color: var(--gold); }}
   .sub {{ font-size: 0.85rem; color: var(--muted); margin-top: 4px; }}
-  .kpis {{ display: flex; gap: 18px; flex-wrap: wrap; }}
+  .kpis {{ display: flex; gap: 16px; flex-wrap: wrap; }}
   .kpi {{
     background: #101b22; border: 1px solid var(--border); border-radius: 6px;
-    padding: 8px 14px; min-width: 150px;
+    padding: 8px 14px; min-width: 155px;
   }}
-  .kpi .lbl {{ font-size: 0.75rem; color: var(--muted); text-transform: uppercase; }}
+  .kpi .lbl {{ font-size: 0.74rem; color: var(--muted); text-transform: uppercase; }}
   .kpi .val {{ font-size: 1.15rem; font-weight: 700; margin-top: 2px; }}
+  .guide-grid {{
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 12px; margin-bottom: 14px;
+  }}
+  .guide-card {{
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px 15px; font-size: 0.85rem; line-height: 1.45;
+  }}
+  .guide-card h3 {{ margin: 0 0 6px 0; font-size: 0.92rem; }}
   .toolbar {{
     display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
     background: var(--panel); border: 1px solid var(--border);
@@ -145,64 +240,74 @@ def gerar_painel_planejamento_html(
     background: var(--red); border-color: #ff7b7b; color: #fff; font-size: 0.95rem;
     padding: 10px 18px;
   }}
-  .steps {{
-    background: #13232e; border-left: 4px solid var(--gold);
-    padding: 12px 16px; border-radius: 6px; margin-bottom: 16px; font-size: 0.9rem;
-    line-height: 1.5;
-  }}
-  .steps code {{
-    background: #0a1116; padding: 2px 6px; border-radius: 4px; color: var(--gold);
+  .toast {{
+    display: none; background: rgba(75,191,122,0.18); border: 1px solid var(--green);
+    color: #b7f5cf; padding: 10px 16px; border-radius: 6px; margin-bottom: 14px;
+    font-weight: 600;
   }}
   table {{
     width: 100%; border-collapse: collapse; background: var(--panel);
     border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
-    font-size: 0.86rem;
+    font-size: 0.84rem;
   }}
   th, td {{
-    padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left;
+    padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top;
   }}
   th {{ background: #101b22; color: var(--muted); font-weight: 600; position: sticky; top: 0; }}
-  td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+  td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
   tr.marked {{ background: rgba(224, 90, 90, 0.14); }}
   tr:hover {{ background: rgba(255, 255, 255, 0.04); }}
   .badge {{
-    display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 0.76rem; font-weight: 600;
+    display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 0.75rem; font-weight: 600;
   }}
   .b-del {{ background: rgba(224,90,90,0.22); color: #ff8e8e; }}
   .b-warn {{ background: rgba(224,180,76,0.22); color: var(--gold); }}
   .b-ok {{ background: rgba(75,191,122,0.18); color: var(--green); }}
   .neg {{ color: #ff8080; }}
   .pos {{ color: var(--green); }}
+  .acao-txt {{ color: var(--muted); font-size: 0.79rem; max-width: 340px; }}
 </style>
 </head>
 <body>
 
 <header>
   <div>
-    <h1>Planejamento & Demolição em Lote — <span id="corpName"></span></h1>
+    <h1>Demolição em Lote & Guia de Reestruturação — <span id="corpName"></span></h1>
     <div class="sub">Save: <span id="gameId"></span> | Data no jogo: <span id="gameDate"></span> | Lido direto do Insight</div>
   </div>
   <div class="kpis">
     <div class="kpi"><div class="lbl">Marcadas p/ Demolir</div><div class="val" id="kpiCount" style="color:var(--red)">0</div></div>
     <div class="kpi"><div class="lbl">Prejuízo Anual Cortado</div><div class="val" id="kpiLoss" style="color:var(--green)">$0</div></div>
-    <div class="kpi"><div class="lbl">Terrenos / Ativos</div><div class="val" id="kpiAssets" style="color:var(--gold)">$0</div></div>
+    <div class="kpi"><div class="lbl">Caixa de Terrenos (Na Hora)</div><div class="val" id="kpiLand" style="color:var(--gold)">$0</div></div>
   </div>
 </header>
 
-<div class="steps">
-  <strong>Como demolir todas de uma vez sem fazer uma por uma:</strong><br>
-  1. Abaixo já estão marcadas as unidades fora de eficiência (você pode marcar/desmarcar qualquer empresa que saiu do seu planejamento — ex.: filtre por tipo ou cidade e clique em <em>Marcar filtradas</em>).<br>
-  2. Escolha se quer <strong>Demolir + Vender Terreno</strong> ou <strong>Só Demolir Prédio</strong> e clique no botão vermelho <strong>Baixar fila_demolicao.json</strong> (salve na pasta do projeto ou deixe em <code>Downloads</code> que o script acha sozinho).<br>
-  3. Com o jogo aberto na tela <strong>Detalhe da Corp → Firmas</strong> ordenada por <strong>Nome</strong> e filtro <strong>Todo</strong>, dê dois cliques em <code>DEMOLIR_EM_LOTE.bat</code>: ele vai demolir todas as empresas marcadas automaticamente em sequência (mova o mouse para o canto superior esquerdo da tela a qualquer momento para abortar na hora).
+<div class="guide-grid">
+  <div class="guide-card" style="border-left: 4px solid var(--red);">
+    <h3 style="color:#ff8e8e;">Por que DEMOLIR + VENDER TERRENO (e nunca "Vender")?</h3>
+    No Capitalism Lab, pôr firma à venda quase nunca acha comprador. Ao escolher <strong>Demolir Firma e Vender Terreno</strong>, o jogo encerra o custo fixo mensal imediatamente e deposita o <strong>Valor do Terreno</strong> direto no seu caixa na mesma hora.
+  </div>
+  <div class="guide-card" style="border-left: 4px solid var(--gold);">
+    <h3 style="color:var(--gold);">O que significa REESTRUTURAR?</h3>
+    Significa <strong>não demolir no cego</strong> porque: (a) a firma abastece outras lojas/fábricas suas (<em>Protegida por Cadeia Vertical</em> — demoli-la deixaria suas lojas sem produto!), ou (b) o prejuízo parou de piorar. Veja na coluna <strong>O que fazer no jogo</strong> o ajuste exato (subir preço interno, trocar produto encalhado, cortar slots 3x3 ociosos ou <em>Relocate Firm</em>). Se você já decidiu abandonar essa linha, basta marcar a caixinha dela para demolir junto!
+  </div>
+  <div class="guide-card" style="border-left: 4px solid var(--blue);">
+    <h3 style="color:var(--blue);">Passo a passo (2 cliques)</h3>
+    1. Revise as empresas marcadas abaixo e clique em <strong>Salvar Fila de Demolição</strong>.<br>
+    2. No jogo pausado (<code>0</code>), abra <strong>Detalhe da Corp → Firmas</strong> (Filtro: <strong>Todo</strong>, Ordenar: <strong>Nome</strong>) e rode <code>DEMOLIR_EM_LOTE.bat</code>.
+  </div>
 </div>
 
+<div id="toast" class="toast"></div>
+
 <div class="toolbar">
-  <input type="search" id="q" placeholder="Buscar por nome ou cidade (ex: Sawpit, Concessionária, Fábrica)..." style="min-width:300px">
+  <input type="search" id="q" placeholder="Buscar nome ou cidade (ex: Sawpit, Concessionária, Fábrica)..." style="min-width:280px">
   <select id="fTipo"><option value="">Todos os tipos</option></select>
   <select id="fCidade"><option value="">Todas as cidades</option></select>
   <select id="fVeredito">
     <option value="">Todos os vereditos</option>
-    <option value="RECOMENDADAS">Recomendadas p/ sair (FECHAR/VENDER)</option>
+    <option value="DEMOLIR">Recomendadas p/ DEMOLIR</option>
+    <option value="REESTRUTURAR">Em REESTRUTURAR (ver ajustes)</option>
     <option value="PREJUIZO">Todas no prejuízo (Lucro/mês &lt; 0)</option>
     <option value="MARCADAS">Apenas marcadas p/ demolir</option>
   </select>
@@ -211,30 +316,29 @@ def gerar_painel_planejamento_html(
   <button type="button" id="btnResetRec">Restaurar recomendação</button>
   <div style="flex:1"></div>
   <label style="font-size:0.86rem;color:var(--muted)">
-    Modo no jogo:
+    Ação no jogo:
     <select id="modoTerreno">
       <option value="vender_terreno">Demolir Firma e Vender Terreno</option>
       <option value="manter_terreno">Demolir Apenas a Firma (manter terreno)</option>
     </select>
   </label>
-  <button type="button" class="primary" id="btnExport">Baixar fila_demolicao.json</button>
+  <button type="button" class="primary" id="btnExport">Salvar Fila de Demolição</button>
 </div>
 
 <table>
   <thead>
     <tr>
       <th>Demolir</th>
-      <th>Pos. Lista (A-Z)</th>
+      <th>Pos. (A-Z)</th>
       <th>Nome da Firma</th>
       <th>Tipo</th>
       <th>Cidade</th>
-      <th class="num">Meses</th>
       <th class="num">Lucro/mês</th>
       <th class="num">Lucro 12m</th>
       <th class="num">ROA</th>
-      <th class="num">Ativos / Terreno</th>
-      <th>Cadeia Interna</th>
+      <th class="num">Caixa do Terreno</th>
       <th>Veredito</th>
+      <th>O que fazer no jogo</th>
     </tr>
   </thead>
   <tbody id="tbody"></tbody>
@@ -269,7 +373,8 @@ function filtradas() {{
     if (q && !(f.nome.toLowerCase().includes(q) || f.cidade.toLowerCase().includes(q) || String(f.id).includes(q))) return false;
     if (t && f.tipo_jogo !== t) return false;
     if (c && f.cidade !== c) return false;
-    if (v === "RECOMENDADAS" && !(f.veredito.startsWith("VENDER") || f.veredito === "FECHAR")) return false;
+    if (v === "DEMOLIR" && !f.veredito.startsWith("DEMOLIR")) return false;
+    if (v === "REESTRUTURAR" && !f.veredito.startsWith("REESTRUTURAR")) return false;
     if (v === "PREJUIZO" && f.lucro_mensal >= 0) return false;
     if (v === "MARCADAS" && !f.selecionada) return false;
     return true;
@@ -279,14 +384,14 @@ function filtradas() {{
 function atualizarKPIs() {{
   const marcadas = state.filter(f => f.selecionada);
   const perdaAnual = marcadas.reduce((acc, f) => acc + (f.lucro_mensal < 0 ? Math.abs(f.lucro_mensal * 12) : 0), 0);
-  const ativos = marcadas.reduce((acc, f) => acc + Math.max(f.valor_ativos, 0), 0);
+  const terrenos = marcadas.reduce((acc, f) => acc + Math.max(f.valor_terreno || 0, 0), 0);
   document.getElementById("kpiCount").textContent = marcadas.length + " / " + state.length;
   document.getElementById("kpiLoss").textContent = fmtMoney(perdaAnual);
-  document.getElementById("kpiAssets").textContent = fmtMoney(ativos);
+  document.getElementById("kpiLand").textContent = fmtMoney(terrenos);
 }}
 
 function badgeClass(veredito) {{
-  if (veredito === "FECHAR" || veredito.startsWith("VENDER")) return "b-del";
+  if (veredito.startsWith("DEMOLIR")) return "b-del";
   if (veredito.startsWith("REESTRUTURAR")) return "b-warn";
   return "b-ok";
 }}
@@ -299,20 +404,18 @@ function render() {{
     const tr = document.createElement("tr");
     if (f.selecionada) tr.className = "marked";
     if (f.tipo_raw === "hq") tr.style.opacity = "0.55";
-    const depTxt = f.dependentes > 0 ? `Fornece (${{f.dependentes}} dep.)` : (f.fornece_interno ? "Interna" : "-");
     tr.innerHTML = `
       <td><input type="checkbox" ${{f.selecionada ? "checked" : ""}} ${{f.tipo_raw === "hq" ? "disabled title='Sede principal não pode ser demolida'" : ""}}></td>
       <td>#${{f.ordem_nome_jogo + 1}}</td>
-      <td><strong>${{f.nome}}</strong></td>
+      <td><strong>${{f.nome}}</strong><br><span style="color:var(--muted);font-size:0.76rem">${{f.meses_ativos}} meses ativos</span></td>
       <td>${{f.tipo_jogo}}</td>
       <td>${{f.cidade}}</td>
-      <td class="num">${{f.meses_ativos}}</td>
       <td class="num ${{f.lucro_mensal < 0 ? 'neg' : 'pos'}}">${{fmtMoney(f.lucro_mensal)}}</td>
       <td class="num ${{f.lucro_12m < 0 ? 'neg' : 'pos'}}">${{fmtMoney(f.lucro_12m)}}</td>
       <td class="num">${{fmtPct(f.roa)}}</td>
-      <td class="num">${{fmtMoney(f.valor_ativos)}}</td>
-      <td>${{depTxt}}</td>
-      <td><span class="badge ${{badgeClass(f.veredito)}}" title="${{f.justificativa}}">${{f.veredito}}</span></td>
+      <td class="num">${{fmtMoney(f.valor_terreno)}}</td>
+      <td><span class="badge ${{badgeClass(f.veredito)}}">${{f.veredito}}</span><div style="font-size:0.75rem;color:var(--muted);margin-top:3px">${{f.justificativa}}</div></td>
+      <td class="acao-txt">${{f.plano_acao || ""}}</td>
     `;
     const cb = tr.querySelector("input[type=checkbox]");
     cb.addEventListener("change", () => {{
@@ -343,7 +446,7 @@ document.getElementById("btnResetRec").addEventListener("click", () => {{
   render();
 }});
 
-document.getElementById("btnExport").addEventListener("click", () => {{
+document.getElementById("btnExport").addEventListener("click", async () => {{
   const alvos = state
     .filter(f => f.selecionada && f.tipo_raw !== "hq")
     .sort((a, b) => a.ordem_nome_jogo - b.ordem_nome_jogo);
@@ -367,11 +470,33 @@ document.getElementById("btnExport").addEventListener("click", () => {{
       cidade: f.cidade,
       ordem_nome_jogo: f.ordem_nome_jogo,
       lucro_mensal: f.lucro_mensal,
+      valor_terreno: f.valor_terreno,
       veredito: f.veredito
     }}))
   }};
 
-  const blob = new Blob([JSON.stringify(fila, null, 2)], {{ type: "application/json" }});
+  const jsonStr = JSON.stringify(fila, null, 2);
+  const toast = document.getElementById("toast");
+
+  // Tenta salvar direto na pasta do projeto via servidor local 127.0.0.1
+  if (location.protocol.startsWith("http")) {{
+    try {{
+      const resp = await fetch("/api/salvar_fila", {{
+        method: "POST",
+        headers: {{ "Content-Type": "application/json" }},
+        body: jsonStr
+      }});
+      if (resp.ok) {{
+        const info = await resp.json();
+        toast.style.display = "block";
+        toast.textContent = `Fila salva direto em ${{info.caminho}} (${{alvos.length}} firmas)! Agora dê dois cliques em DEMOLIR_EM_LOTE.bat.`;
+        return;
+      }}
+    }} catch (e) {{}}
+  }}
+
+  // Fallback caso aberto como arquivo solto
+  const blob = new Blob([jsonStr], {{ type: "application/json" }});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "fila_demolicao.json";

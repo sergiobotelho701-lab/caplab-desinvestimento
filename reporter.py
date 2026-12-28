@@ -83,14 +83,20 @@ def salvar_relatorio_markdown(
         if not r.veredito.startswith("MANTER")
     )
     capital_liberavel = sum(
-        max(r.unidade.valor_ativos, 0.0)
+        (r.unidade.valor_terreno if r.unidade.valor_terreno > 0 else max(r.unidade.valor_ativos, 0.0))
         for r in resultados
-        if r.veredito.startswith("VENDER")
+        if "VENDER TERRENO" in r.veredito
     )
     impacto_total = sum(r.impacto_financeiro_recuperavel for r in resultados)
 
     linhas = [
-        "# Relatório de Desinvestimento e Eficiência de Capital",
+        "# Relatório de Demolição, Terrenos e Eficiência de Capital",
+        "",
+        "## Como ler os Vereditos (Mecânica do Capitalism Lab)",
+        "- **DEMOLIR + VENDER TERRENO**: No Capitalism Lab, colocar empresa à venda demora e quase nunca tem comprador. Demolir o prédio e vender o lote recupera o dinheiro do terreno imediatamente no caixa e zera o prejuízo mensal.",
+        "- **DEMOLIR (Manter Terreno)**: A unidade dá prejuízo crescente e o lote vale pouco (ou é alugado/sem terreno próprio). Demolir estanca o sangramento de caixa na hora.",
+        "- **REESTRUTURAR**: A empresa está no vermelho, mas a queda não está acelerando (estável ou recuperando). Antes de demolir, vale trocar produtos encalhados, ajustar preço/propaganda ou cortar slots ociosos no layout 3x3.",
+        "- **REESTRUTURAR (Protegida por Cadeia Vertical)**: Fábrica, fazenda, mina, P&D ou Sede que abastece outras lojas/fábricas suas. **Não demola no automático**, senão suas lojas ficam sem mercadoria! Suba o preço interno de transferência, reduza capacidade ociosa ou use *Relocate Firm* para terreno mais barato.",
         "",
         "## Parâmetros",
         f"- `hurdle_rate_anual`: {config.hurdle_rate_anual:.1%}",
@@ -102,7 +108,7 @@ def salvar_relatorio_markdown(
         "## Resumo do Portfólio",
         f"- Total de unidades analisadas: **{len(resultados)}**",
         f"- Prejuízo anual evitável (não-MANTER): **{_fmt_moeda(prejuizo_evitavel_anual)}**",
-        f"- Capital liberável estimado (VENDER): **{_fmt_moeda(capital_liberavel)}**",
+        f"- Caixa imediato em terrenos (DEMOLIR + VENDER TERRENO): **{_fmt_moeda(capital_liberavel)}**",
         f"- Impacto financeiro recuperável total: **{_fmt_moeda(impacto_total)}**",
         "",
         "### Contagem por Veredito",
@@ -116,19 +122,20 @@ def salvar_relatorio_markdown(
         [
             "",
             "## Priorização de Ações",
-            "| ID | Nome | Tipo | Lucro/mês | ROA | Spread | Dreno | Margem | Valor Ativos | Impacto Recup. | Veredito | Justificativa |",
+            "| ID | Nome | Tipo | Lucro/mês | ROA | Spread | Dreno | Margem | Ativos / Terreno | Impacto Recup. | Veredito | O que fazer |",
             "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- |",
         ]
     )
 
     for r in resultados:
         u = r.unidade
+        acao_md = f"{r.justificativa} — {r.plano_acao}" if r.plano_acao else r.justificativa
         linhas.append(
             f"| {u.id} | {u.nome} | {u.tipo} | {_fmt_moeda(u.lucro_liquido_mensal)} "
             f"| {_fmt_pct(r.roa_anualizado)} | {_fmt_pct(r.spread_capital, com_sinal=True)} "
             f"| {r.indice_dreno_caixa:.2f}x | {_fmt_pct(r.margem_liquida)} "
-            f"| {_fmt_moeda(u.valor_ativos)} | {_fmt_moeda(r.impacto_financeiro_recuperavel)} "
-            f"| {r.veredito} | {r.justificativa} |"
+            f"| {_fmt_moeda(u.valor_terreno if u.valor_terreno > 0 else u.valor_ativos)} | {_fmt_moeda(r.impacto_financeiro_recuperavel)} "
+            f"| {r.veredito} | {acao_md} |"
         )
 
     path.write_text("\n".join(linhas) + "\n", encoding="utf-8")

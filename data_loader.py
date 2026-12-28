@@ -42,6 +42,7 @@ class Unidade:
     dependentes_ativos: int
     tendencia_lucro_3m: str
     dependentes_ids: list[str] = field(default_factory=list)
+    valor_terreno: float = 0.0
 
 
 def _parse_bool(valor: Any, campo: str = "fornece_interno") -> bool:

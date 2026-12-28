@@ -424,6 +424,7 @@ def carregar_dados_insight(
             dependentes_ativos=contagem_deps,
             tendencia_lucro_3m=tendencia,
             dependentes_ids=deps,
+            valor_terreno=land_val,
         )
         unidades.append(unidade)
         metadados_firmas[fid] = {

@@ -11,8 +11,3 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-echo.
-echo Painel aberto no navegador!
-echo Marque/desmarque as empresas que sairam do planejamento e clique em "Baixar fila_demolicao.json".
-echo Depois, de dois cliques em DEMOLIR_EM_LOTE.bat para demolir todas de uma vez no jogo.
-pause
