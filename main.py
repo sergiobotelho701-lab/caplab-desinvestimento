@@ -127,13 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.demolir_lote is not None:
         caminho_fila = None if args.demolir_lote == "AUTO" else args.demolir_lote
         fila = carregar_fila(caminho_fila)
-        cal = carregar_calibracao()
-        if cal is None and args.live:
-            print("Nenhuma calibração encontrada ('calibracao_ui.json'). Vamos calibrar uma vez agora:")
-            cal = calibrar_interativo()
-        elif cal is None:
-            cal = CALIBRACAO_PADRAO_1080P
-        executar_demolicao_em_lote(fila, cal, dry_run=not args.live)
+        executar_demolicao_em_lote(fila, CALIBRACAO_PADRAO_1080P, dry_run=not args.live)
         return 0
 
     config = carregar_config(Path(args.config))
