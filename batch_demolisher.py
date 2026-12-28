@@ -167,6 +167,51 @@ def _aguardar_popup_demolicao(timeout: float = 3.0) -> dict[str, AlvoTela] | Non
     return None
 
 
+def reabrir_lista_firmas(output_fn: Callable[[str], None] = print) -> list[AlvoTela]:
+    """Reabre Central de Informações -> Detalhe da Corp -> firmas (o jogo volta ao mapa após demolir)."""
+    from game_vision import localizar_todos_templates
+
+    for tentativa in range(4):
+        setas = _aguardar_setas_verdes(timeout=0.8)
+        if setas:
+            return setas
+        if tentativa > 0:
+            enviar_tecla("esc", pausa_pos=0.25)
+        tela, ox, oy = capturar_tela_bgr()
+        altura, largura = tela.shape[:2]
+        esc = largura / 1920.0
+        aberta = bool(localizar_todos_templates(tela, "menu_detalhe_corp.png", limiar=0.7, offset_x=ox, offset_y=oy))
+        if not aberta:
+            enviar_tecla("i", pausa_pos=0.6)
+            tela, ox, oy = capturar_tela_bgr()
+            aberta = bool(localizar_todos_templates(tela, "menu_detalhe_corp.png", limiar=0.7, offset_x=ox, offset_y=oy))
+        if not aberta:
+            for icone in ("btn_icone_info.png", "btn_minimap_info.png"):
+                achados = localizar_todos_templates(tela, icone, limiar=0.7, offset_x=ox, offset_y=oy)
+                if achados:
+                    clicar_fisico(achados[0].x, achados[0].y, pausa_pos=0.6)
+                    break
+            tela, ox, oy = capturar_tela_bgr()
+        achado = localizar_todos_templates(tela, "menu_detalhe_corp.png", limiar=0.7, offset_x=ox, offset_y=oy)
+        if achado:
+            cx, cy = achado[0].x, achado[0].y
+        else:
+            cx, cy = ox + int(95 * esc), oy + int(76 * esc)
+        clicar_fisico(cx, cy, pausa_pos=0.5)
+        tela, ox, oy = capturar_tela_bgr()
+        aba = localizar_todos_templates(tela, "aba_firmas_pt.png", limiar=0.7, offset_x=ox, offset_y=oy)
+        if aba:
+            fx, fy = aba[0].x, aba[0].y
+        else:
+            fx, fy = ox + int(486 * esc), oy + int(55 * esc)
+        clicar_fisico(fx, fy, pausa_pos=0.5)
+        enviar_tecla("0", pausa_pos=0.05)
+        setas = _aguardar_setas_verdes(timeout=2.0)
+        if setas:
+            return setas
+    return []
+
+
 def executar_demolicao_visual(
     fila: dict[str, Any],
     output_fn: Callable[[str], None] = print,
@@ -225,12 +270,7 @@ def executar_demolicao_visual(
         enviar_tecla("0", pausa_pos=0.05)
 
         # 1) Enxerga as setas verdes da lista de Firmas na tela!
-        setas = _aguardar_setas_verdes(timeout=2.0)
-        if not setas:
-            # Tenta abrir Detalhe da Corp (F10) caso a lista esteja fechada
-            enviar_tecla("f10", pausa_pos=0.35)
-            enviar_tecla("0", pausa_pos=0.05)
-            setas = _aguardar_setas_verdes(timeout=2.5)
+        setas = reabrir_lista_firmas(output_fn)
 
         if not setas:
             output_fn(
@@ -271,7 +311,7 @@ def executar_demolicao_visual(
             output_fn(
                 f"  [AVISO] Não enxerguei o botão de 4 setas em '{nome}' (pode ser Sede/prédio fixo). Voltando à lista..."
             )
-            enviar_tecla("f10", pausa_pos=0.35)
+            enviar_tecla("esc", pausa_pos=0.3)
             resultados_exec.append({"id": alvo.get("id"), "nome": nome, "status": "sem_botao_demolir"})
             continue
 
@@ -282,7 +322,7 @@ def executar_demolicao_visual(
         botoes_popup = _aguardar_popup_demolicao(timeout=3.0)
         if botoes_popup is None:
             output_fn(f"  [AVISO] Popup de demolição não abriu para '{nome}'. Voltando à lista...")
-            enviar_tecla("f10", pausa_pos=0.35)
+            enviar_tecla("esc", pausa_pos=0.3)
             resultados_exec.append({"id": alvo.get("id"), "nome": nome, "status": "sem_popup"})
             continue
 
@@ -291,8 +331,7 @@ def executar_demolicao_visual(
 
         # Mantém pausado e volta para Detalhe da Corp -> Firmas (F10)
         enviar_tecla("0", pausa_pos=0.05)
-        enviar_tecla("f10", pausa_pos=0.35)
-        enviar_tecla("0", pausa_pos=0.05)
+        enviar_tecla("0", pausa_pos=0.4)  # o jogo volta ao mapa; a lista é reaberta no início do loop
 
         output_fn(
             f"[{idx_exec}/{len(alvos_reversos)}] Demolida: {nome} (Pos #{pos_lista + 1})"
